@@ -1,14 +1,9 @@
-"""Does HAR still win when future trading hours are not read from the data?
+"""Check HAR without using future trading hours.
 
-Notebooks 09 and 10 turn a seasonally adjusted HAR forecast back into raw
-units with the intraday factors of the next 48 *observed* bars. Factors are
-fitted on past data only, but the clock times of those bars come from the
-future. This script rebuilds HAR from raw prices and replaces them with a
-timetable known at the refit date: the weekly half-hour slots that traded in at
-least four of the previous eight weeks.
+Notebooks 09 and 10 use the hours of the next 48 bars to scale the forecast.
+Here the hours come from the weekly timetable of the previous 8 weeks.
 
-Usage (from the repository root):
-    python -m scripts.check_calendar_lookahead --data data
+python -m scripts.check_calendar_lookahead --data data
 """
 
 from __future__ import annotations

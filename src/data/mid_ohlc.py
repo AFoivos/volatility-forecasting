@@ -1,13 +1,4 @@
-"""Επιλογή του αποθηκευμένου mid OHLC ως canonical price basis.
-
-Τα H1 CSV διατηρούν τις απλές ``open/high/low/close`` ως bid prices και
-παρέχουν ξεχωριστές ``mid_*`` στήλες. Η μετατροπή εδώ αντιγράφει τις
-mid τιμές στις canonical OHLC στήλες χωρίς να μεταβάλει το raw frame.
-
-Η αριθμητική και λογική επικύρωση ανήκει στο ``src.data.validation``:
-πρώτα ``BidAskMidValidator`` στο raw frame και έπειτα
-``DatasetValidator`` στο αποτέλεσμα της μετατροπής.
-"""
+"""Use the stored mid prices as OHLC."""
 
 from __future__ import annotations
 
@@ -18,34 +9,7 @@ _OHLC_FIELDS: tuple[str, ...] = ("open", "high", "low", "close")
 
 
 def select_mid_ohlc(frame: pd.DataFrame) -> pd.DataFrame:
-    """Επιστρέφει αντίγραφο με canonical OHLC από τις ``mid_*`` στήλες.
-
-    Parameters
-    ----------
-    frame : pd.DataFrame
-        Dataset με ``mid_open``, ``mid_high``, ``mid_low`` και
-        ``mid_close``. Ο caller πρέπει να έχει επικυρώσει τις τιμές.
-
-    Returns
-    -------
-    pd.DataFrame
-        Αντίγραφο όπου οι ``open/high/low/close`` περιέχουν τις
-        αντίστοιχες αποθηκευμένες mid τιμές. Οι bid/ask/mid στήλες και
-        το index διατηρούνται.
-
-    Raises
-    ------
-    TypeError
-        Αν το input δεν είναι pandas DataFrame.
-    ValueError
-        Αν είναι κενό ή λείπουν οι τέσσερις mid στήλες.
-
-    Notes
-    -----
-    Δεν υπολογίζουμε νέο midpoint από bid/ask, δεν καθαρίζουμε rows
-    και δεν γεμίζουμε χρονικά κενά.
-    """
-
+    """Return a copy where open/high/low/close are the mid prices."""
     if not isinstance(frame, pd.DataFrame):
         raise TypeError("Expected a pandas DataFrame.")
 

@@ -1,9 +1,6 @@
-"""Rebuild the README results table and figure from the saved forecast ledgers.
+"""Build the results table and figure from the saved forecasts.
 
-Usage (from the repository root):
-    python -m scripts.summarise_ledgers --ledgers data/processed/forecast_ledgers
-
-Every ledger holds one row per (forecast origin, model). Nothing is refitted.
+python -m scripts.summarise_ledgers
 """
 
 from __future__ import annotations

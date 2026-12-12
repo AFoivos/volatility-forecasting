@@ -1,36 +1,6 @@
-"""
-Επαναχρησιμοποιήσιμα εργαλεία αξιολόγησης forecasting models.
+"""Evaluation tools."""
 
-Το package ``src.evaluation`` περιέχει model-agnostic υποδομή για την
-out-of-sample αξιολόγηση προβλέψεων.
-
-Τρέχουσες ευθύνες
------------------
-Το package εκθέτει σήμερα:
-
-- deterministic metrics αξιολόγησης volatility forecasts,
-- observation-level QLIKE losses,
-- ζευγαρωμένη σύγκριση loss differentials,
-- HAC / Newey-West στατιστική συμπερασματολογία,
-- αυστηρά επικυρωμένα walk-forward forecast ledgers,
-- calibration και normalized risk-targeting αξιολόγηση,
-- leakage-safe στόχους μελλοντικής κίνησης τιμής και expanding
-  ταξινόμηση forecast states,
-- out-of-sample αξιολόγηση σταθερότητας intraday volatility profiles.
-- παγωμένο H1 walk-forward volatility forecasting με explicit folds.
-
-Το H1 forecasting component ενορχηστρώνει τα reusable data, feature και
-model stages. Το reporting και η experiment-specific σύνθεση παραμένουν
-στα notebooks.
-
-Μελλοντικά, αν προκύψει πραγματική ανάγκη, μπορεί να προστεθεί ξεχωριστό
-module για γενικούς walk-forward ημερολογιακούς μηχανισμούς.
-"""
-
-from src.evaluation.metrics import (
-    evaluate_volatility_forecast,
-    qlike_loss,
-)
+from src.evaluation.metrics import evaluate_volatility_forecast, qlike_loss
 from src.evaluation.forecast_ledger import (
     DEFAULT_VOLATILITY_MODEL_COLUMNS,
     FORECAST_LEDGER_COLUMNS,
@@ -41,9 +11,7 @@ from src.evaluation.forecast_ledger import (
     validate_forecast_ledger,
     write_forecast_ledger,
 )
-from src.evaluation.statistics import (
-    compare_paired_losses_hac,
-)
+from src.evaluation.statistics import compare_paired_losses_hac
 from src.evaluation.volatility_utility import (
     assess_calibration_monotonicity,
     compare_normalized_risk_targeting_hac,

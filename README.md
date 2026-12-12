@@ -65,7 +65,6 @@ scripts/     rebuild the tables and the figure
 results/     the numbers shown above
 ```
 
-Code comments and notebook text are mostly in Greek.
 
 ## Run it
 

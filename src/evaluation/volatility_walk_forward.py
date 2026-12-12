@@ -1,22 +1,4 @@
-"""Παγωμένη, leakage-aware H1 αξιολόγηση προβλέψεων μεταβλητότητας.
-
-Το module ενορχηστρώνει υπάρχοντα data, feature και model components.
-Δεν επιλέγει μοντέλο ανά asset, δεν αποθηκεύει αρχεία και δεν υπολογίζει
-trading αποφάσεις. Το Notebook 20 ορίζει το ερευνητικό σύμπαν, γράφει
-forecast ledgers και παρουσιάζει τις συγκρίσεις.
-
-Το H1 contract είναι διακριτό από το παλιό 30-minute experiment:
-
-* HAR predictors: trailing volatility train-only seasonality-adjusted
-  returns στα 24/120/480 valid H1 observations.
-* HAR target: raw realized volatility των επόμενων 24 valid returns.
-* GARCH και rolling baselines: raw returns στην ίδια target κλίμακα.
-
-Η raw HAR target αποτρέπει τη χρήση των πραγματικών μελλοντικών
-intraday factors για επαναφορά ενός adjusted forecast σε raw units.
-Τα predictors σε κάθε origin είναι διαθέσιμα μέχρι και το origin,
-ενώ κάθε training target πρέπει να έχει ολοκληρωθεί πριν από το refit.
-"""
+"""Walk-forward evaluation on hourly bars."""
 
 from __future__ import annotations
 
@@ -35,11 +17,7 @@ from src.models import GARCHModel, HARModel
 
 @dataclass(frozen=True)
 class VolatilityForecastSpec:
-    """Αμετάβλητη προδιαγραφή του H1 walk-forward experiment.
-
-    Τα windows και ο horizon μετρούν έγκυρες ωριαίες αποδόσεις,
-    όχι συνεχή ημερολογιακό χρόνο. Δεν προσαρμόζονται ανά asset.
-    """
+    """Settings of the hourly experiment."""
 
     specification_id: str
     short_window: int
@@ -50,16 +28,10 @@ class VolatilityForecastSpec:
     garch_return_scale: float
 
     def __post_init__(self) -> None:
-        """Απορρίπτει ασυνεπή ή μη αναπαραγώγιμη ρύθμιση."""
-
         if not isinstance(self.specification_id, str) or not self.specification_id.strip():
             raise ValueError("specification_id must be a non-empty string.")
 
-        windows = (
-            self.short_window,
-            self.medium_window,
-            self.long_window,
-        )
+        windows = (self.short_window, self.medium_window, self.long_window)
         if any(isinstance(value, bool) or not isinstance(value, int) for value in windows):
             raise TypeError("HAR windows must be integers.")
         if not (2 <= self.short_window < self.medium_window < self.long_window):
@@ -86,30 +58,21 @@ class VolatilityForecastSpec:
 
     @property
     def windows(self) -> tuple[int, int, int]:
-        """Επιστρέφει τα τρία παγωμένα HAR windows."""
-
+        """The three HAR windows."""
         return (self.short_window, self.medium_window, self.long_window)
 
 
 @dataclass(frozen=True)
 class VolatilityWalkForwardResult:
-    """Observation-level forecasts και διαγνωστικά μηνιαίων folds."""
+    """Forecasts and details of each monthly fold."""
 
     forecasts: pd.DataFrame
     fold_summary: pd.DataFrame
 
 
 def _build_evaluation_calendar(
-    valid_timestamps: pd.Series,
-    specification: VolatilityForecastSpec,
+    valid_timestamps: pd.Series, specification: VolatilityForecastSpec
 ) -> pd.DataFrame:
-    """Ορίζει origin/target-end ζεύγη πριν από οποιοδήποτε model fit.
-
-    Η θέση ``t + H`` είναι το τέλος του H-step στόχου της origin ``t``.
-    Οι πραγματικές τιμές του στόχου δεν χρησιμοποιούνται για να
-    επιλεγεί ή να μετακινηθεί το 80/20 boundary.
-    """
-
     valid_timestamps = valid_timestamps.reset_index(drop=True)
     n_returns = len(valid_timestamps)
     split_position = int(n_returns * specification.initial_train_fraction)
@@ -120,9 +83,7 @@ def _build_evaluation_calendar(
         raise ValueError("No OOS origin has a complete future target.")
 
     origin_positions = np.arange(
-        split_position,
-        n_returns - specification.forecast_horizon,
-        dtype=int,
+        split_position, n_returns - specification.forecast_horizon, dtype=int
     )
     calendar = pd.DataFrame(
         {
@@ -141,55 +102,35 @@ def _build_evaluation_calendar(
 
 
 def _add_volatility_columns(
-    valid_returns: pd.DataFrame,
-    specification: VolatilityForecastSpec,
+    valid_returns: pd.DataFrame, specification: VolatilityForecastSpec
 ) -> pd.DataFrame:
-    """Κατασκευάζει trailing HAR/rolling features και future raw target.
-
-    Προϋπόθεση: κάθε row αντιστοιχεί σε μία έγκυρη H1 μετάβαση.
-    Το ``shift(-H)`` μεταφέρει το realized target στο origin, ενώ τα
-    trailing predictors δεν χρησιμοποιούν μελλοντικές αποδόσεις.
-    """
-
     model_data = valid_returns.copy().reset_index(drop=True)
     raw_returns = model_data["log_return"]
     adjusted_returns = model_data["adjusted_log_return"]
 
     for label, window in zip(("short", "medium", "long"), specification.windows):
         model_data[f"vol_{label}_{window}"] = adjusted_returns.rolling(
-            window=window,
-            min_periods=window,
+            window=window, min_periods=window
         ).std(ddof=1)
         model_data[f"rolling_raw_{window}"] = raw_returns.rolling(
-            window=window,
-            min_periods=window,
+            window=window, min_periods=window
         ).std(ddof=1)
 
     horizon = specification.forecast_horizon
-    model_data["target_raw_future_volatility"] = raw_returns.rolling(
-        window=horizon,
-        min_periods=horizon,
-    ).std(ddof=1).shift(-horizon)
+    model_data["target_raw_future_volatility"] = (
+        raw_returns.rolling(window=horizon, min_periods=horizon).std(ddof=1).shift(-horizon)
+    )
     model_data["target_end_timestamp"] = model_data["timestamp"].shift(-horizon)
 
     return model_data
 
 
 def _select_training_rows(
-    model_data: pd.DataFrame,
-    *,
-    fold_start: pd.Timestamp,
-    feature_columns: tuple[str, ...],
+    model_data: pd.DataFrame, *, fold_start: pd.Timestamp, feature_columns: tuple[str, ...]
 ) -> pd.DataFrame:
-    """Επιλέγει μόνο rows με πλήρη στόχο πριν από το refit cutoff."""
-
-    required = list(feature_columns) + [
-        "target_raw_future_volatility",
-        "target_end_timestamp",
-    ]
+    required = list(feature_columns) + ["target_raw_future_volatility", "target_end_timestamp"]
     training = model_data.loc[
-        model_data["target_end_timestamp"].lt(fold_start)
-        & model_data[required].notna().all(axis=1)
+        model_data["target_end_timestamp"].lt(fold_start) & model_data[required].notna().all(axis=1)
     ].copy()
 
     if training.empty or not (training["target_end_timestamp"] < fold_start).all():
@@ -198,13 +139,7 @@ def _select_training_rows(
     return training
 
 
-def _validate_forecast_frame(
-    forecasts: pd.DataFrame,
-    *,
-    model_columns: tuple[str, ...],
-) -> None:
-    """Απορρίπτει ελλιπή, μη ευθυγραμμισμένα ή μη θετικά forecasts."""
-
+def _validate_forecast_frame(forecasts: pd.DataFrame, *, model_columns: tuple[str, ...]) -> None:
     if forecasts.empty:
         raise ValueError("No forecasts were produced.")
     if not isinstance(forecasts.index, pd.DatetimeIndex):
@@ -238,36 +173,9 @@ def _validate_forecast_frame(
 
 
 def run_volatility_walk_forward(
-    *,
-    dataset_name: str,
-    specification: VolatilityForecastSpec,
+    *, dataset_name: str, specification: VolatilityForecastSpec
 ) -> VolatilityWalkForwardResult:
-    """Εκτελεί το παγωμένο H1 experiment για ένα registered dataset.
-
-    Parameters
-    ----------
-    dataset_name : str
-        Logical H1 name του κεντρικού data registry.
-    specification : VolatilityForecastSpec
-        Ίδια, προδηλωμένη ρύθμιση για όλα τα assets.
-
-    Returns
-    -------
-    VolatilityWalkForwardResult
-        Wide forecasts συμβατά με ``build_forecast_ledger`` και
-        διαγνωστικά ανά ημερολογιακό μήνα.
-
-    Raises
-    ------
-    ValueError
-        Αν αποτύχει data, temporal, model ή forecast integrity gate.
-
-    Notes
-    -----
-    Δεν γράφει files. Το caller αποφασίζει αν θα διατηρήσει ledgers.
-    Η monthly GARCH εκτίμηση μπορεί να είναι υπολογιστικά ακριβή.
-    """
-
+    """Run the experiment for one dataset."""
     if not isinstance(specification, VolatilityForecastSpec):
         raise TypeError("specification must be VolatilityForecastSpec.")
 
@@ -277,10 +185,13 @@ def run_volatility_walk_forward(
     if not metadata.filename.startswith("h1/"):
         raise ValueError(f"Dataset {dataset_name!r} is outside the registered H1 source set.")
 
-    # Δεν ενεργοποιούμε cleaning: διπλότυπα ή κακή σειρά δεν αφαιρούνται σιωπηρά.
     raw_data = DataPipeline(clean=False).run(dataset_name)
     timestamps = raw_data["timestamp"]
-    if timestamps.isna().any() or not timestamps.is_unique or not timestamps.is_monotonic_increasing:
+    if (
+        timestamps.isna().any()
+        or not timestamps.is_unique
+        or not timestamps.is_monotonic_increasing
+    ):
         raise ValueError("H1 timestamps must be complete, unique, and ordered.")
 
     quote_report = BidAskMidValidator().validate(raw_data)
@@ -290,11 +201,10 @@ def run_volatility_walk_forward(
     data = select_mid_ohlc(raw_data)
     DatasetValidator().validate(data)
     transition_mask = FixedFrequencyTransitionPolicy(
-        expected_frequency=metadata.expected_frequency,
+        expected_frequency=metadata.expected_frequency
     ).build_mask(data)
     valid_timestamps = data.loc[transition_mask, "timestamp"].reset_index(drop=True)
     calendar = _build_evaluation_calendar(valid_timestamps, specification)
-
     feature_columns = tuple(
         f"vol_{label}_{window}"
         for label, window in zip(("short", "medium", "long"), specification.windows)
@@ -310,9 +220,6 @@ def run_volatility_walk_forward(
     for evaluation_month, origins in calendar.groupby("evaluation_month", sort=True):
         fold_start = origins["timestamp"].iloc[0]
         expected_timestamps = pd.DatetimeIndex(origins["timestamp"], name="timestamp")
-
-        # Ο factor profile εκτιμάται εκ νέου μόνο από timestamps πριν από
-        # το fold_start. Ο ίδιος profile εφαρμόζεται σε όλο το OOS fold.
         feature_pipeline = FeaturePipeline(
             features={
                 "intraday_volatility_seasonality": {
@@ -334,13 +241,9 @@ def run_volatility_walk_forward(
                 }
             }
         )
-        feature_data = feature_pipeline.run(
-            data,
-            valid_transition_mask=transition_mask,
-        )
+        feature_data = feature_pipeline.run(data, valid_transition_mask=transition_mask)
         valid_returns = feature_data.loc[
-            transition_mask,
-            ["timestamp", "log_return", "adjusted_log_return"],
+            transition_mask, ["timestamp", "log_return", "adjusted_log_return"]
         ].copy()
 
         if len(valid_returns) != len(valid_timestamps):
@@ -354,13 +257,9 @@ def run_volatility_walk_forward(
 
         model_data = _add_volatility_columns(valid_returns, specification)
         training = _select_training_rows(
-            model_data,
-            fold_start=fold_start,
-            feature_columns=feature_columns,
+            model_data, fold_start=fold_start, feature_columns=feature_columns
         )
-        evaluation = model_data.loc[
-            model_data["timestamp"].isin(expected_timestamps)
-        ].copy()
+        evaluation = model_data.loc[model_data["timestamp"].isin(expected_timestamps)].copy()
 
         if len(evaluation) != len(expected_timestamps):
             raise ValueError("A monthly fold lost eligible evaluation origins.")
@@ -375,13 +274,13 @@ def run_volatility_walk_forward(
         ]
         if evaluation[required_evaluation].isna().any().any():
             raise ValueError("A monthly fold contains incomplete evaluation data.")
-        if not evaluation["target_end_timestamp"].reset_index(drop=True).equals(
-            origins["target_end_timestamp"].reset_index(drop=True)
+        if (
+            not evaluation["target_end_timestamp"]
+            .reset_index(drop=True)
+            .equals(origins["target_end_timestamp"].reset_index(drop=True))
         ):
             raise ValueError("Future target endpoints differ from the frozen calendar.")
 
-        # Το HAR μαθαίνει απευθείας raw future volatility. Έτσι δεν
-        # χρησιμοποιεί πραγματικούς μελλοντικούς seasonal factors.
         har_model = HARModel(include_intercept=True)
         har_result = har_model.fit(
             features=training[list(feature_columns)],
@@ -390,12 +289,9 @@ def run_volatility_walk_forward(
             hac_maxlags=specification.forecast_horizon - 1,
         )
         har_forecast = har_model.predict(
-            fitted_result=har_result,
-            features=evaluation[list(feature_columns)],
+            fitted_result=har_result, features=evaluation[list(feature_columns)]
         )
 
-        # GARCH parameters παγώνουν στο fold_start. Το πλήρες raw-return
-        # container επιτρέπει μόνο sequential OOS filtering μετά το cutoff.
         raw_return_series = model_data.set_index("timestamp")["log_return"]
         garch_model = GARCHModel(
             p=1,
@@ -407,18 +303,12 @@ def run_volatility_walk_forward(
         garch_result = garch_model.fit(raw_return_series, last_obs=fold_start)
         convergence_flag = getattr(garch_result, "convergence_flag", None)
         if convergence_flag is not None and convergence_flag != 0:
-            raise ValueError(
-                f"GARCH did not converge for {dataset_name} in {evaluation_month}."
-            )
+            raise ValueError(f"GARCH did not converge for {dataset_name} in {evaluation_month}.")
         garch_variance = garch_result.forecast(
-            horizon=specification.forecast_horizon,
-            start=fold_start,
-            align="origin",
-            reindex=False,
+            horizon=specification.forecast_horizon, start=fold_start, align="origin", reindex=False
         ).variance.loc[expected_timestamps]
-        garch_variance_values = (
-            garch_variance.to_numpy(dtype=float)
-            / (specification.garch_return_scale ** 2)
+        garch_variance_values = garch_variance.to_numpy(dtype=float) / (
+            specification.garch_return_scale**2
         )
         if garch_variance_values.shape != (
             len(expected_timestamps),
@@ -438,9 +328,9 @@ def run_volatility_walk_forward(
         forecast_frame["HAR"] = har_forecast.to_numpy(dtype=float)
         forecast_frame["GARCH_student_t"] = np.sqrt(garch_variance_values.mean(axis=1))
         for window in specification.windows:
-            forecast_frame[f"rolling_{window}"] = evaluation[
-                f"rolling_raw_{window}"
-            ].to_numpy(dtype=float)
+            forecast_frame[f"rolling_{window}"] = evaluation[f"rolling_raw_{window}"].to_numpy(
+                dtype=float
+            )
 
         _validate_forecast_frame(forecast_frame, model_columns=model_columns)
         forecast_parts.append(forecast_frame)
@@ -462,14 +352,7 @@ def run_volatility_walk_forward(
         raise ValueError("Final forecasts do not match the frozen OOS calendar.")
     _validate_forecast_frame(forecasts, model_columns=model_columns)
 
-    return VolatilityWalkForwardResult(
-        forecasts=forecasts,
-        fold_summary=pd.DataFrame(fold_rows),
-    )
+    return VolatilityWalkForwardResult(forecasts=forecasts, fold_summary=pd.DataFrame(fold_rows))
 
 
-__all__ = [
-    "VolatilityForecastSpec",
-    "VolatilityWalkForwardResult",
-    "run_volatility_walk_forward",
-]
+__all__ = ["VolatilityForecastSpec", "VolatilityWalkForwardResult", "run_volatility_walk_forward"]

@@ -1,5 +1,3 @@
-"""Έλεγχοι quote mapping και backward compatibility του registry."""
-
 import pandas as pd
 import pytest
 
@@ -8,11 +6,16 @@ from src.data.registry import get_dataset_metadata
 
 
 def test_bid_mapping_preserves_originals_and_does_not_mutate() -> None:
-    source = pd.DataFrame({
-        "bid_open": [10.0], "bid_high": [12.0],
-        "bid_low": [9.0], "bid_close": [11.0],
-        "open": [999.0], "ask_close": [11.2],
-    })
+    source = pd.DataFrame(
+        {
+            "bid_open": [10.0],
+            "bid_high": [12.0],
+            "bid_low": [9.0],
+            "bid_close": [11.0],
+            "open": [999.0],
+            "ask_close": [11.2],
+        }
+    )
     before = source.copy(deep=True)
     result = QuoteOHLCAdapter("bid").transform(source)
     pd.testing.assert_frame_equal(source, before)

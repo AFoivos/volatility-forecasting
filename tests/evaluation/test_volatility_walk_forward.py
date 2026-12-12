@@ -1,10 +1,3 @@
-"""Χρονικά contract tests για το frozen H1 walk-forward experiment.
-
-Τα synthetic δεδομένα ελέγχουν availability και ευθυγράμμιση. Δεν
-υποκαθιστούν εκτέλεση στα πραγματικά H1 CSV ή έλεγχο αριθμητικής
-σύγκλισης του Student-t GARCH.
-"""
-
 from __future__ import annotations
 
 import numpy as np
@@ -20,8 +13,6 @@ from src.evaluation.volatility_walk_forward import (
 
 
 def _specification() -> VolatilityForecastSpec:
-    """Μικρή σταθερή προδιαγραφή μόνο για synthetic contract tests."""
-
     return VolatilityForecastSpec(
         specification_id="test_h1_h3",
         short_window=3,
@@ -34,16 +25,9 @@ def _specification() -> VolatilityForecastSpec:
 
 
 def _valid_returns(rows: int = 100) -> pd.DataFrame:
-    """Δημιουργεί τακτική UTC ακολουθία έγκυρων returns."""
-
     return pd.DataFrame(
         {
-            "timestamp": pd.date_range(
-                "2024-01-01",
-                periods=rows,
-                freq="1h",
-                tz="UTC",
-            ),
+            "timestamp": pd.date_range("2024-01-01", periods=rows, freq="1h", tz="UTC"),
             "log_return": np.arange(1, rows + 1, dtype=float) / 100,
             "adjusted_log_return": np.arange(1, rows + 1, dtype=float) / 50,
         }
@@ -51,14 +35,8 @@ def _valid_returns(rows: int = 100) -> pd.DataFrame:
 
 
 def test_calendar_uses_fixed_80_percent_split_and_future_endpoint() -> None:
-    """Το H-step endpoint είναι ακριβώς H valid returns μετά το origin."""
-
     returns = _valid_returns()
-    calendar = _build_evaluation_calendar(
-        returns["timestamp"],
-        _specification(),
-    )
-
+    calendar = _build_evaluation_calendar(returns["timestamp"], _specification())
     assert len(calendar) == 17
     assert calendar["timestamp"].iloc[0] == returns["timestamp"].iloc[80]
     assert calendar["target_end_timestamp"].iloc[0] == returns["timestamp"].iloc[83]
@@ -67,25 +45,17 @@ def test_calendar_uses_fixed_80_percent_split_and_future_endpoint() -> None:
 
 
 def test_trailing_predictor_and_future_target_use_disjoint_returns() -> None:
-    """Στο origin t ο predictor τελειώνει στο t, ο στόχος αρχίζει στο t+1."""
-
     returns = _valid_returns(20)
     model_data = _add_volatility_columns(returns, _specification())
     origin = 8
-
     expected_predictor = returns["adjusted_log_return"].iloc[6:9].std(ddof=1)
     expected_target = returns["log_return"].iloc[9:12].std(ddof=1)
-
     assert model_data.loc[origin, "vol_short_3"] == pytest.approx(expected_predictor)
-    assert model_data.loc[origin, "target_raw_future_volatility"] == pytest.approx(
-        expected_target
-    )
+    assert model_data.loc[origin, "target_raw_future_volatility"] == pytest.approx(expected_target)
     assert model_data.loc[origin, "target_end_timestamp"] == returns.loc[11, "timestamp"]
 
 
 def test_training_excludes_targets_reaching_refit_boundary() -> None:
-    """Ένα παλιότερο origin δεν αρκεί αν ο στόχος του λήγει στο OOS fold."""
-
     returns = _valid_returns(30)
     model_data = _add_volatility_columns(returns, _specification())
     fold_start = returns.loc[12, "timestamp"]
@@ -101,8 +71,6 @@ def test_training_excludes_targets_reaching_refit_boundary() -> None:
 
 
 def test_invalid_specification_fails_before_modeling() -> None:
-    """Απαγορεύονται μη αυξανόμενα windows και horizon μικρότερο του 2."""
-
     with pytest.raises(ValueError, match="short < medium < long"):
         VolatilityForecastSpec(
             specification_id="bad_windows",
